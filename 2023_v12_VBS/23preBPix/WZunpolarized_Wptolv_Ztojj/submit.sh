@@ -6,7 +6,7 @@ then
   echo "  Output dir may be local, CERN EOS (/eos/user/..., /eos/cms/...) or"
   echo "  FNAL EOS (/eos/uscms/store/... or /store/...)."
   echo "  Any extra key=value arguments are passed straight to condor_submit, e.g."
-  echo "  ./submit.sh /store/group/... run.jdl nevents=1000 njobs=5000 nthreads=2"
+  echo "  ./submit.sh /store/group/... run.jdl nevents=1000 njobs=2000 nthreads=2"
   exit 1
 fi
 
