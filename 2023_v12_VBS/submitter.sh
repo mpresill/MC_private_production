@@ -1,5 +1,5 @@
 # One-shot submitter for the 2023_v12_VBS campaign, one era at a time: submits every
-# sample with nevents x njobs = 5,000,000 events, running all the pre-flight checks first.
+# sample with nevents x njobs = 2,000,000 events, running all the pre-flight checks first.
 #
 #   ./submitter.sh --era 23preBPix --dry-run    # show what would be submitted, submit nothing
 #   ./submitter.sh --era 23preBPix              # submit everything (asks for confirmation)
@@ -28,14 +28,14 @@ SAMPLES="WZunpolarized_Wmtolv_Ztojj \
          ssWWunpolarized_QCD"
 
 NEVENTS=1000
-NJOBS=5000
+NJOBS=2000
 NTHREADS=2
 NCPUS=2
 LOGSAMPLE=ssWWunpolarized   # the one sample that archives every job log to EOS
 JDL=run.jdl
 # the proxy condor ships to the jobs (the jdl uses X509_USER_PROXY at submit time)
 PROXY=
-TARGET=5000000              # events per sample
+TARGET=2000000              # events per sample
 FLAVOUR=                    # empty: keep the jdl default (tomorrow)
 DRYRUN=0
 YES=0
@@ -160,7 +160,7 @@ proxyleft=$(voms-proxy-info -file "$PROXY" -timeleft 2>/dev/null)
 echo "  proxy      : OK ($((proxyleft/3600))h left)"
 export X509_USER_PROXY=$PROXY
 
-# 2. the whole point of this script: really submitting 5M events per sample
+# 2. the whole point of this script: really submitting 2M events per sample
 total=$((NEVENTS * NJOBS))
 if [ "$total" -ne "$TARGET" ]; then
   if [ "$FORCE" -eq 1 ]; then

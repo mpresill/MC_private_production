@@ -19,10 +19,10 @@ executable = run.sh
 # (submit.sh / submitter.sh default it to $HOME/.proxy)
 use_x509userproxy = true
 
-# events per job x jobs per sample = 5,000,000 events per sample.
+# events per job x jobs per sample = 2,000,000 events per sample.
 # keeplog=1 archives the full per-job log to <outdir>/logs/ (reference sample only);
 # failing jobs archive their log regardless. Override any of these at submit time:
-#   condor_submit outdir=... nevents=1000 njobs=5000 nthreads=2 keeplog=1 run.jdl
+#   condor_submit outdir=... nevents=1000 njobs=2000 nthreads=2 keeplog=1 run.jdl
 # ('if ! defined' is required: a plain assignment here would overwrite the
 #  command-line value, since command-line macros are set before the file is read)
 if ! defined nevents
@@ -72,7 +72,7 @@ else
   # njobs only means anything here: a joblist submission would just make
   # condor_submit warn that the macro went unused
   if ! defined njobs
-    njobs = 5000
+    njobs = 2000
   endif
   procid = $(Process)
   qspec = $(njobs)
