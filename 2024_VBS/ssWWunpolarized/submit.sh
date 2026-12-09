@@ -49,7 +49,15 @@ then
   then
     echo "Creating $redirector/$remoteDir"
     xrdfs $redirector mkdir -p $remoteDir || exit 1
-  elif [ -n "$(xrdfs $redirector ls $remoteDir 2>/dev/null)" ]
+  fi
+  # List it even right after mkdir: stat can fail on a directory that exists, and
+  # mkdir -p then succeeds silently. A failed listing is not an empty directory.
+  if ! listing=$(xrdfs $redirector ls $remoteDir 2>/dev/null)
+  then
+    echo "Cannot list $redirector/$remoteDir (expired proxy? server problem?), not"
+    echo "submitting: it may already hold outputs that the jobs would overwrite"
+    exit 1
+  elif [ -n "$listing" ]
   then
     echo "Directory $redirector/$remoteDir exists and is not empty! Please pick a new"
     echo "directory or delete the existing contents, so we don't overwrite any outputs"
