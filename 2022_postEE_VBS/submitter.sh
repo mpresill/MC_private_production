@@ -200,9 +200,11 @@ if [ "$RESUBMIT" -eq 1 ]; then
   # a second cluster of the same sample would race the first one for the same
   # output files (same seeds, same names), so refuse unless the queue is clear of
   # it. A failed query must not pass as "nothing queued".
-  if ! condor_q -af JobBatchName > "$tmpdir/batchnames" 2>/dev/null; then
+  if ! condor_q -af JobBatchName > "$tmpdir/batchnames" 2> "$tmpdir/q.err" \
+     || grep -q 'Failed to fetch ads' "$tmpdir/q.err"; then
     [ "$FORCE" -eq 1 ] || fail "condor_q failed, so jobs still in the queue cannot be ruled out.
-       Retry later, or pass --force if you know none of these samples is queued."
+       Retry later, or pass --force if you know none of these samples is queued.
+$(sed 's/^/       /' "$tmpdir/q.err")"
     echo "  queue      : WARNING condor_q failed, --force given, not checking for queued jobs"
     : > "$tmpdir/batchnames"
   fi
@@ -232,8 +234,11 @@ fi
 # 4. room in the queue
 maxjobs=$(condor_config_val -schedd MAX_JOBS_PER_OWNER 2>/dev/null)
 [[ "$maxjobs" =~ ^[0-9]+$ ]] || maxjobs=100000
-condor_q -totals > "$tmpdir/totals" 2>/dev/null \
-  || fail "condor_q -totals failed, cannot check room in the queue. Retry later."
+if ! condor_q -totals > "$tmpdir/totals" 2> "$tmpdir/q.err" \
+   || grep -q 'Failed to fetch ads' "$tmpdir/q.err"; then
+  fail "condor_q -totals failed, cannot check room in the queue. Retry later.
+$(sed 's/^/       /' "$tmpdir/q.err")"
+fi
 inqueue=$(awk -v u="$(whoami):" '$1=="Total" && $3==u {print $4; exit}' "$tmpdir/totals")
 [[ "$inqueue" =~ ^[0-9]+$ ]] || inqueue=0
 if [ $((inqueue + planned)) -gt "$maxjobs" ]; then
