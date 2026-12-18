@@ -181,6 +181,11 @@ for s in $SAMPLES; do
   for d in condor/err condor/out condor/logs; do
     [ -d "$eraDir/$s/$d" ] || mkdir -p "$eraDir/$s/$d"
   done
+  # a jdl without the joblist branch (test.jdl) would run job 0 instead of the
+  # missing indices, and its xrdcp -f would overwrite the existing nanoaod_0.root
+  if [ "$RESUBMIT" -eq 1 ] && ! grep -q '^ *if defined joblist' "$eraDir/$s/$JDL"; then
+    fail "$s/$JDL ignores joblist, so --resubmit cannot use it (use run.jdl)"
+  fi
   nsamples=$((nsamples + 1))
 done
 echo "  inputs     : OK $nsamples sample(s) complete"
@@ -192,11 +197,17 @@ declare -A JOBLIST NMISS NDONE
 planned=$((NJOBS * nsamples))
 if [ "$RESUBMIT" -eq 1 ]; then
   planned=0
+  # a second cluster of the same sample would race the first one for the same
+  # output files (same seeds, same names), so refuse unless the queue is clear of
+  # it. A failed query must not pass as "nothing queued".
+  if ! condor_q -af JobBatchName > "$tmpdir/batchnames" 2>/dev/null; then
+    [ "$FORCE" -eq 1 ] || fail "condor_q failed, so jobs still in the queue cannot be ruled out.
+       Retry later, or pass --force if you know none of these samples is queued."
+    echo "  queue      : WARNING condor_q failed, --force given, not checking for queued jobs"
+    : > "$tmpdir/batchnames"
+  fi
   for s in $SAMPLES; do
-    # a second cluster of the same sample would race the first one for the same
-    # output files, so refuse unless the queue is clear of it
-    queued=$(condor_q -af JobBatchName 2>/dev/null | grep -Fxc "run $BASE/$s")
-    [[ "$queued" =~ ^[0-9]+$ ]] || queued=0
+    queued=$(grep -Fxc "run $BASE/$s" "$tmpdir/batchnames")
     if [ "$queued" -gt 0 ] && [ "$FORCE" -ne 1 ]; then
       fail "$queued job(s) of $s are still in the queue. Let them finish, or
        condor_rm them, or pass --force if you know they are stuck."
@@ -221,7 +232,9 @@ fi
 # 4. room in the queue
 maxjobs=$(condor_config_val -schedd MAX_JOBS_PER_OWNER 2>/dev/null)
 [[ "$maxjobs" =~ ^[0-9]+$ ]] || maxjobs=100000
-inqueue=$(condor_q -totals 2>/dev/null | awk -v u="$(whoami):" '$1=="Total" && $3==u {print $4; exit}')
+condor_q -totals > "$tmpdir/totals" 2>/dev/null \
+  || fail "condor_q -totals failed, cannot check room in the queue. Retry later."
+inqueue=$(awk -v u="$(whoami):" '$1=="Total" && $3==u {print $4; exit}' "$tmpdir/totals")
 [[ "$inqueue" =~ ^[0-9]+$ ]] || inqueue=0
 if [ $((inqueue + planned)) -gt "$maxjobs" ]; then
   fail "$inqueue jobs already queued + $planned planned > MAX_JOBS_PER_OWNER ($maxjobs)"
@@ -268,6 +281,7 @@ if [ "$DRYRUN" -eq 1 ]; then
   for s in $SAMPLES; do
     keeplog=0 ; [ "$s" = "$LOGSAMPLE" ] && keeplog=1
     if [ "$RESUBMIT" -eq 1 ]; then
+      [ "${NMISS[$s]}" -gt 0 ] || { echo "# $s complete, skipped" ; continue ; }
       echo "(cd $eraDir/$s && condor_submit outdir=$BASE/$s joblist=${JOBLIST[$s]} nevents=$NEVENTS nthreads=$NTHREADS ncpus=$NCPUS keeplog=$keeplog $flavourarg $JDL)   # ${NMISS[$s]} job(s)"
     else
       echo "(cd $eraDir/$s && ./submit.sh $BASE/$s $JDL nevents=$NEVENTS njobs=$NJOBS nthreads=$NTHREADS ncpus=$NCPUS keeplog=$keeplog $flavourarg)"
@@ -298,6 +312,10 @@ nbad=0
 for s in $SAMPLES; do
   keeplog=0 ; [ "$s" = "$LOGSAMPLE" ] && keeplog=1
   echo "=== $s ==="
+  if [ "$RESUBMIT" -eq 1 ] && [ "${NMISS[$s]}" -eq 0 ]; then
+    echo "complete, skipped"
+    continue
+  fi
   if [ "$RESUBMIT" -eq 1 ]; then
     # straight to condor_submit: submit.sh deliberately refuses a non-empty
     # output directory, which is exactly the situation every retry is in
