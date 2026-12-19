@@ -47,7 +47,9 @@ endif
 environment = "NEVENTS=$(nevents) NTHREADS=$(nthreads) KEEPLOG=$(keeplog)"
 arguments = $(outdir) $(procid)
 
-# measured on the 2024 chain (2022 not measured yet), 500 ev/1 thread: 3765 MB peak RSS, 4h08m wall (29.7 s/event).
+# measured on the 2022 chain (Dec 2026, ssWW, 1000 ev/2 threads, 2 jobs): 3758 / 3080 MB
+# peak, 7h35m / 8h20m wall (27-30 s/event, LHEGS ~65%), 4.1 GB disk, 5.0 MB NanoAOD.
+# measured on the 2024 chain, 500 ev/1 thread: 3765 MB peak RSS, 4h08m wall (29.7 s/event).
 # measured 1000 ev/2 threads: 4541 MB peak RSS, 6h17m wall (22.6 s/event) - a
 # 1.31x speedup, limited by the LHEGS step (66% of wall time) which barely
 # threads. CERN slots carve ~3000 MB/core, so 6000 MB is already a 2-core

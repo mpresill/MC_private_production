@@ -101,8 +101,19 @@ jobs vanished without a log, most likely killed at the 24 h limit. Their `run.jd
 therefore defaults to `+JobFlavour = "testmatch"` (3 days); the other samples keep
 `tomorrow`.
 
-## Not measured yet for 2022
+## Measured on condor (2022 ssWW, December 2026)
 
-Job time, memory and output size in `run.jdl` are the **2024 measurements** (about 5 h
-per 1000-event job with 2 threads, 6 GB requested). The local 10-event tests only check
-that the chain runs; the condor test job gives the real numbers.
+Two `run.jdl` jobs of 1000 events with 2 threads (cluster 9944848):
+
+| | job 0 | job 1 | requested in `run.jdl` |
+|---|---|---|---|
+| wall time | 8h20m | 7h35m | 24 h (`tomorrow`) |
+| of which LHE,GEN,SIM | 5h29m | 4h53m | |
+| peak memory | 3758 MB | 3080 MB | 6000 MB |
+| disk | 4.1 GB | 4.1 GB | 6 GB |
+| NanoAOD | 5.0 MB | 5.0 MB | |
+
+That is about 29 s/event, slower than 2024 (23 s/event), but far inside the limits. The
+osWW EWK samples were not measured; they keep `testmatch`. Both NanoAODs were checked:
+1000 events each, event IDs in each job's own range, no NaN, 9 scale / 103 PDF / 4 PS
+weights, and no shared event IDs, LHE events, gen jets or reco jets between the jobs.
