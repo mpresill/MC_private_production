@@ -42,3 +42,13 @@ test/
 2023_v12_VBS/*/*/condor/resubmit_*.txt
 2023_v12_VBS/*/*/*.root
 !2023_v12_VBS/common/CMSSW_*.tar.gz
+
+# 2022_postEE_VBS (same scheme as 2023_v12_VBS, one era, three releases): condor job
+# logs, retry lists, stray local output; the CMSSW tarballs are tracked in common/
+2022_postEE_VBS/*/condor/err/*
+2022_postEE_VBS/*/condor/out/*
+2022_postEE_VBS/*/condor/logs/*
+!2022_postEE_VBS/*/condor/*/.gitkeep
+2022_postEE_VBS/*/condor/resubmit_*.txt
+2022_postEE_VBS/*/*.root
+!2022_postEE_VBS/common/CMSSW_*.tar.gz
