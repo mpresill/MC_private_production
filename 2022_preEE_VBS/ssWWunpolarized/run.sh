@@ -115,10 +115,13 @@ drpremix1cmd="echo -e \"\n[\$(date +%H:%M:%S)] Start SIM to PREMIXRAW (DRPremix 
 drpremix2cmd="echo -e \"\n[\$(date +%H:%M:%S)] Start PREMIXRAW to AOD (DRPremix 2/2)\n\"; export SCRAM_ARCH=$arch124; cd $cmsswDRPremixDir; cmsenv; cd -; cmsRun -n $nthreads $cfgDir/premixraw_to_aod.py sample=$sampletag randomSeed=$randomseed outputFile=aod.root inputFiles=file:raw.root || exit 1; rm raw.root"
 minicmd="echo -e \"\n[\$(date +%H:%M:%S)] Start AOD to MINIAOD (MiniAODv4)\n\"; export SCRAM_ARCH=$arch130; cd $cmsswMiniNanoDir; cmsenv; cd -; cmsRun -n $nthreads $cfgDir/aod_to_miniaod.py outputFile=miniaod.root inputFiles=file:aod.root || exit 1; rm aod.root"
 nanocmd="echo -e \"\n[\$(date +%H:%M:%S)] Start MINIAOD to NANOAOD (NanoAODv12)\n\"; export SCRAM_ARCH=$arch130; cd $cmsswMiniNanoDir; cmsenv; cd -; cmsRun -n $nthreads $cfgDir/miniaod_to_nanoaod.py outputFile=nanoaod.root inputFiles=file:miniaod.root || exit 1; rm miniaod.root"
+# The copy goes to <name>.part and is renamed once it is complete: an interrupted upload
+# must never leave a nanoaod_<index>.root behind, since submitter.sh --resubmit counts
+# every non-empty one as done. A rename onto an existing file replaces it.
 if [ -n "$redirector" ]; then
-  copycmd="echo -e \"\n[\$(date +%H:%M:%S)] Start stage-out to $dest\n\"; xrdfs $redirector mkdir -p $remoteDir; xrdcp -f nanoaod.root $dest || exit 1; rm -f nanoaod.root"
+  copycmd="echo -e \"\n[\$(date +%H:%M:%S)] Start stage-out to $dest\n\"; xrdfs $redirector mkdir -p $remoteDir; xrdcp -f nanoaod.root $dest.part || exit 1; xrdfs $redirector mv $remoteDir/nanoaod_$proc.root.part $remoteDir/nanoaod_$proc.root || exit 1; rm -f nanoaod.root"
 else
-  copycmd="echo -e \"\n[\$(date +%H:%M:%S)] Start stage-out to $dest\n\"; mv nanoaod.root $dest || exit 1"
+  copycmd="echo -e \"\n[\$(date +%H:%M:%S)] Start stage-out to $dest\n\"; cp nanoaod.root $dest.part && mv -f $dest.part $dest || exit 1; rm -f nanoaod.root"
 fi
 chain="source /cvmfs/cms.cern.ch/cmsset_default.sh; source /cvmfs/cms.cern.ch/common/crab-setup.sh; $relinkcmd; $lhegscmd; $drpremix1cmd; $drpremix2cmd; $minicmd; $nanocmd; $copycmd"
 # The releases are el8 builds. On an el9 host (lxplus, CERN condor) the chain runs in

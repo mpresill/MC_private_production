@@ -13,6 +13,7 @@ seed and event-ID handling of `2022_postEE_VBS`, which his configs only partly h
 
 ```bash
 voms-proxy-init --voms cms --valid 192:00 -out $HOME/.proxy
+export X509_USER_PROXY=$HOME/.proxy   # the proxy condor_submit ships to the jobs
 
 # a small test first (2 jobs of 1000 events, ~8 h, full logs archived to <outdir>/logs/)
 cd ssWWunpolarized
@@ -27,8 +28,17 @@ cd ..
 ./submitter.sh --resubmit --dry-run
 ```
 
-`submitter.sh` works exactly like the 2022 postEE one: same options, same pre-flight
-checks, same `submitted_<stamp>.txt` record.
+`submitter.sh` works like the 2022 postEE one (same options, same `submitted_<stamp>.txt`
+record), with three changes from the PR #9 review:
+
+- **Retries use the original job range and job size.** `--resubmit` reads each sample's
+  `njobs` and `nevents` from the newest `submitted_*.txt` in this folder with the same
+  output directory. With no record (the sample was submitted from another account or
+  checkout), pass the original `--njobs` and `--nevents`.
+- **A half-copied file never counts as done.** `run.sh` uploads to
+  `nanoaod_<index>.root.part` and renames it once the copy is complete.
+- **Output must be on EOS.** `submit.sh` and `submitter.sh` refuse any other path: a
+  batch job would write it inside its sandbox, which is deleted when the job ends.
 
 ## The chain
 

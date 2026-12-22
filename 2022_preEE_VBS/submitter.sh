@@ -5,7 +5,8 @@
 #   ./submitter.sh              # submit everything (asks for confirmation)
 #
 # Retries are the same script with --resubmit: it lists what actually landed on
-# EOS and re-queues only the job indices whose nanoaod_<index>.root is missing.
+# EOS and re-queues only the job indices whose nanoaod_<index>.root is missing. The
+# job range and events per job come from the original submitted_<stamp>.txt record.
 #
 #   ./submitter.sh --resubmit --samples "ssWWunpolarized" --dry-run
 #
@@ -41,6 +42,8 @@ DRYRUN=0
 YES=0
 FORCE=0
 RESUBMIT=0
+NJOBS_SET=0
+NEVENTS_SET=0
 
 usage () {
   cat <<EOF
@@ -62,7 +65,10 @@ Usage: ./submitter.sh [options]
                       (default: whatever the jdl says, i.e. tomorrow)
   --resubmit          re-queue only the jobs whose nanoaod_<index>.root is
                       missing from <base>/<sample>, keeping each job's original
-                      index (so its random seed and output name are unchanged)
+                      index (so its random seed and output name are unchanged).
+                      njobs and nevents are taken per sample from the newest
+                      submitted_*.txt record in this folder for the same output
+                      dir; without one, pass the original --njobs and --nevents
   --dry-run           run all checks and print the commands, submit nothing
   --force             allow nevents x njobs != $TARGET events per sample, and
                       with --resubmit, submit even if jobs of the same sample
@@ -76,8 +82,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --base)        BASE=$2 ; shift 2 ;;
     --samples)     SAMPLES=$2 ; shift 2 ;;
-    --nevents)     NEVENTS=$2 ; shift 2 ;;
-    --njobs)       NJOBS=$2 ; shift 2 ;;
+    --nevents)     NEVENTS=$2 ; NEVENTS_SET=1 ; shift 2 ;;
+    --njobs)       NJOBS=$2 ; NJOBS_SET=1 ; shift 2 ;;
     --nthreads)    NTHREADS=$2 ; shift 2 ;;
     --ncpus)       NCPUS=$2 ; shift 2 ;;
     --log-sample)  LOGSAMPLE=$2 ; shift 2 ;;
@@ -105,28 +111,40 @@ trap 'rm -rf "$tmpdir"' EXIT
 # size, the same criterion run.sh uses to call a job successful. Returns non-zero
 # if the directory cannot be listed at all, so a dead redirector or a missing
 # proxy can never be mistaken for "nothing landed, resubmit everything".
-# Same path -> redirector mapping as submit.sh and run.sh.
-done_indices () {
-  local outdir=$1 redirector remoteDir raw=$tmpdir/ls.$$
-  case "$outdir" in
-    /eos/uscms/*) redirector=root://cmseos.fnal.gov ; remoteDir=${outdir#/eos/uscms} ;;
-    /store/*)     redirector=root://cmseos.fnal.gov ; remoteDir=$outdir ;;
-    /eos/cms/*)   redirector=root://eoscms.cern.ch  ; remoteDir=$outdir ;;
-    /eos/*)       redirector=root://eosuser.cern.ch ; remoteDir=$outdir ;;
-    *)            redirector=""                     ; remoteDir=$outdir ;;
+# run.sh writes nanoaod_<index>.root only by renaming a complete upload, so a
+# half-copied file (still named .part) is never counted.
+# Same path -> redirector mapping as submit.sh and run.sh (only EOS is allowed).
+redirector_of () {
+  case "$1" in
+    /eos/uscms/*) echo "root://cmseos.fnal.gov ${1#/eos/uscms}" ;;
+    /store/*)     echo "root://cmseos.fnal.gov $1" ;;
+    /eos/cms/*)   echo "root://eoscms.cern.ch $1" ;;
+    /eos/*)       echo "root://eosuser.cern.ch $1" ;;
   esac
-  if [ -n "$redirector" ]; then
-    # xrdfs ls -l: perms owner group size date time path
-    xrdfs "$redirector" ls -l "$remoteDir" > "$raw" 2>/dev/null || return 1
-    awk '$4 > 0 && $NF ~ /nanoaod_[0-9]+\.root$/ {
-           n = $NF ; sub(/.*nanoaod_/, "", n) ; sub(/\.root$/, "", n) ; print n + 0
-         }' "$raw" | sort -n -u
-  else
-    [ -d "$remoteDir" ] || return 1
-    find "$remoteDir" -maxdepth 1 -name 'nanoaod_*.root' -size +0c -printf '%f\n' 2>/dev/null \
-      | sed 's/^nanoaod_//; s/\.root$//' | sort -n -u
-  fi
+}
+done_indices () {
+  local redirector remoteDir raw=$tmpdir/ls.$$
+  read -r redirector remoteDir <<< "$(redirector_of "$1")"
+  # xrdfs ls -l: perms owner group size date time path
+  xrdfs "$redirector" ls -l "$remoteDir" > "$raw" 2>/dev/null || return 1
+  awk '$4 > 0 && $NF ~ /nanoaod_[0-9]+\.root$/ {
+         n = $NF ; sub(/.*nanoaod_/, "", n) ; sub(/\.root$/, "", n) ; print n + 0
+       }' "$raw" | sort -n -u
   rm -f "$raw"
+}
+
+# The njobs and nevents a sample was originally submitted with: the newest
+# submitted_<stamp>.txt in this folder with a line for this sample and output dir.
+# Prints "njobs nevents record", or nothing (and returns 1) if there is none.
+orig_submission () {
+  local rec
+  for rec in $(printf '%s\n' "$eraDir"/submitted_*.txt | sort -r); do
+    [ -f "$rec" ] || continue
+    awk -v s="$1" -v o="$2" -v r="$rec" \
+        '$1 == s && $7 == o && $2 ~ /^[0-9]+$/ { print $3, $4, r ; found = 1 ; exit }
+         END { exit !found }' "$rec" && return 0
+  done
+  return 1
 }
 
 # ------------------------------------------------------------ pre-flight ---
@@ -153,9 +171,16 @@ proxyleft=$(voms-proxy-info -file "$PROXY" -timeleft 2>/dev/null)
 echo "  proxy      : OK ($((proxyleft/3600))h left)"
 export X509_USER_PROXY=$PROXY
 
-# 2. the whole point of this script: really submitting 2M events per sample
+# 1b. batch jobs can only write to EOS: any other path would be written inside the
+#     job sandbox on the worker node, which condor deletes when the job ends
+[ -n "$(redirector_of "$BASE")" ] || fail "--base $BASE is not on EOS (/eos/... or /store/...)"
+
+# 2. the whole point of this script: really submitting 2M events per sample.
+#    A retry takes each sample's values from its original submission instead (3b).
 total=$((NEVENTS * NJOBS))
-if [ "$total" -ne "$TARGET" ]; then
+if [ "$RESUBMIT" -eq 1 ]; then
+  echo "  events     : per sample, from the original submission record (see below)"
+elif [ "$total" -ne "$TARGET" ]; then
   if [ "$FORCE" -eq 1 ]; then
     echo "  events     : WARNING $NEVENTS x $NJOBS = $total events/sample (target $TARGET), --force given"
   else
@@ -190,13 +215,17 @@ for s in $SAMPLES; do
 done
 echo "  inputs     : OK $nsamples sample(s) complete"
 
-# 3b. with --resubmit, work out what is actually missing on EOS. njobs still
-#     defines the index space (0..njobs-1) of the original submission, so it has
-#     to be the same value it was submitted with.
-declare -A JOBLIST NMISS NDONE
+# 3b. with --resubmit, work out what is actually missing on EOS. The original
+#     njobs defines the index space (0..njobs-1) and nevents the events per job, so
+#     both come from the sample's submission record: the defaults could differ from
+#     what was submitted, and a retry would then skip indices or change job sizes.
+declare -A JOBLIST NMISS NDONE SNJOBS SNEV
+for s in $SAMPLES; do SNJOBS[$s]=$NJOBS ; SNEV[$s]=$NEVENTS ; done
 planned=$((NJOBS * nsamples))
+plannedev=$((NEVENTS * planned))
 if [ "$RESUBMIT" -eq 1 ]; then
   planned=0
+  plannedev=0
   # a second cluster of the same sample would race the first one for the same
   # output files (same seeds, same names), so refuse unless the queue is clear of
   # it. A failed query must not pass as "nothing queued".
@@ -215,10 +244,23 @@ $(sed 's/^/       /' "$tmpdir/q.err")"
        condor_rm them, or pass --force if you know they are stuck."
     fi
 
+    if orig=$(orig_submission "$s" "$BASE/$s"); then
+      read -r onj onev rec <<< "$orig"
+      [ "$NJOBS_SET" -eq 0 ] || [ "$NJOBS" -eq "$onj" ] \
+        || fail "--njobs $NJOBS, but $s was submitted with njobs=$onj ($(basename "$rec"))"
+      [ "$NEVENTS_SET" -eq 0 ] || [ "$NEVENTS" -eq "$onev" ] \
+        || fail "--nevents $NEVENTS, but $s was submitted with nevents=$onev ($(basename "$rec"))"
+      SNJOBS[$s]=$onj ; SNEV[$s]=$onev
+    elif [ "$NJOBS_SET" -eq 0 ] || [ "$NEVENTS_SET" -eq 0 ]; then
+      fail "no submitted_*.txt record for $s with output dir $BASE/$s in $eraDir
+       (submitted from another account or checkout?). Pass the --njobs and --nevents
+       it was originally submitted with."
+    fi
+
     done_indices "$BASE/$s" > "$tmpdir/$s.done" \
       || fail "cannot list $BASE/$s - is the proxy valid and the directory there?"
     jl=$eraDir/$s/condor/resubmit_$stamp.txt
-    awk -v n="$NJOBS" 'BEGIN { while ((getline i < ARGV[1]) > 0) have[i+0] = 1
+    awk -v n="${SNJOBS[$s]}" 'BEGIN { while ((getline i < ARGV[1]) > 0) have[i+0] = 1
                                for (j = 0; j < n; j++) if (!(j in have)) print j }' \
         "$tmpdir/$s.done" > "$jl"
     NDONE[$s]=$(wc -l < "$tmpdir/$s.done")
@@ -226,6 +268,7 @@ $(sed 's/^/       /' "$tmpdir/q.err")"
     JOBLIST[$s]=condor/resubmit_$stamp.txt
     [ "${NMISS[$s]}" -gt 0 ] || rm -f "$jl"
     planned=$((planned + NMISS[$s]))
+    plannedev=$((plannedev + NMISS[$s] * SNEV[$s]))
   done
   [ "$planned" -gt 0 ] || { echo "  resubmit   : nothing missing, all samples complete" ; exit 0 ; }
   echo "  resubmit   : OK $planned job(s) missing across $nsamples sample(s)"
@@ -249,10 +292,10 @@ echo "  queue      : OK $inqueue queued + $planned planned <= $maxjobs"
 # ---------------------------------------------------------------- summary ---
 echo
 if [ "$RESUBMIT" -eq 1 ]; then
-  printf "%-36s %9s %8s %8s %12s  %s\n" SAMPLE EV/JOB DONE MISSING EVENTS DESTINATION
+  printf "%-36s %9s %8s %8s %8s %12s  %s\n" SAMPLE EV/JOB JOBS DONE MISSING EVENTS DESTINATION
   for s in $SAMPLES; do
-    printf "%-36s %9d %8d %8d %12d  %s\n" \
-      "$s" "$NEVENTS" "${NDONE[$s]}" "${NMISS[$s]}" "$((NEVENTS * NMISS[$s]))" "$BASE/$s"
+    printf "%-36s %9d %8d %8d %8d %12d  %s\n" "$s" "${SNEV[$s]}" "${SNJOBS[$s]}" \
+      "${NDONE[$s]}" "${NMISS[$s]}" "$((SNEV[$s] * NMISS[$s]))" "$BASE/$s"
   done
 else
   printf "%-36s %9s %8s %12s  %s\n" SAMPLE EV/JOB JOBS EVENTS DESTINATION
@@ -266,14 +309,14 @@ echo "  full job logs  : $([ "$LOGSAMPLE" = none ] && echo "failures only" || ec
 echo "  jdl            : $JDL"
 echo "  wall-time limit: ${FLAVOUR:-tomorrow (jdl default)}"
 echo "  total jobs     : $planned"
-echo "  total events   : $((NEVENTS * planned))"
-echo "  est. output    : ~$(( NEVENTS * planned * 51 / 10000000 )) GB   (5.1 kB/event measured, 2022 preEE ssWW)"
+echo "  total events   : $plannedev"
+echo "  est. output    : ~$(( plannedev * 51 / 10000000 )) GB   (5.1 kB/event measured, 2022 preEE ssWW)"
 if [ "$NTHREADS" -ge 2 ]; then
   secperev=31 ; threadnote="2 threads"
 else
   secperev=30 ; threadnote="1 thread"
 fi
-echo "  est. wall time : ~$(( NEVENTS * planned * secperev / 3600 )) job-hours ($secperev s/event measured on the 2022 preEE chain for ssWW, $threadnote; osWW EWK is slower)"
+echo "  est. wall time : ~$(( plannedev * secperev / 3600 )) job-hours ($secperev s/event measured on the 2022 preEE chain for ssWW, $threadnote; osWW EWK is slower)"
 echo
 
 # the flavour macro is only passed when asked for, so an unset --flavour keeps
@@ -287,7 +330,7 @@ if [ "$DRYRUN" -eq 1 ]; then
     keeplog=0 ; [ "$s" = "$LOGSAMPLE" ] && keeplog=1
     if [ "$RESUBMIT" -eq 1 ]; then
       [ "${NMISS[$s]}" -gt 0 ] || { echo "# $s complete, skipped" ; continue ; }
-      echo "(cd $eraDir/$s && condor_submit outdir=$BASE/$s joblist=${JOBLIST[$s]} nevents=$NEVENTS nthreads=$NTHREADS ncpus=$NCPUS keeplog=$keeplog $flavourarg $JDL)   # ${NMISS[$s]} job(s)"
+      echo "(cd $eraDir/$s && condor_submit outdir=$BASE/$s joblist=${JOBLIST[$s]} nevents=${SNEV[$s]} nthreads=$NTHREADS ncpus=$NCPUS keeplog=$keeplog $flavourarg $JDL)   # ${NMISS[$s]} job(s)"
     else
       echo "(cd $eraDir/$s && ./submit.sh $BASE/$s $JDL nevents=$NEVENTS njobs=$NJOBS nthreads=$NTHREADS ncpus=$NCPUS keeplog=$keeplog $flavourarg)"
     fi
@@ -326,7 +369,7 @@ for s in $SAMPLES; do
     # output directory, which is exactly the situation every retry is in
     njobs=${NMISS[$s]}
     out=$(cd "$eraDir/$s" && condor_submit outdir="$BASE/$s" joblist="${JOBLIST[$s]}" \
-            nevents=$NEVENTS nthreads=$NTHREADS ncpus=$NCPUS keeplog=$keeplog \
+            nevents=${SNEV[$s]} nthreads=$NTHREADS ncpus=$NCPUS keeplog=$keeplog \
             $flavourarg "$JDL" 2>&1)
   else
     njobs=$NJOBS
@@ -337,7 +380,7 @@ for s in $SAMPLES; do
   echo "$out"
   cluster=$(echo "$out" | sed -n 's/.*submitted to cluster \([0-9]*\).*/\1/p' | tail -1)
   if [ -n "$cluster" ]; then
-    echo "$s $cluster $njobs $NEVENTS $NTHREADS $NCPUS $BASE/$s" >> "$record"
+    echo "$s $cluster $njobs ${SNEV[$s]} $NTHREADS $NCPUS $BASE/$s" >> "$record"
     nok=$((nok + 1))
   else
     echo "$s FAILED - - - - $BASE/$s" >> "$record"
