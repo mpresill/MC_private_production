@@ -36,6 +36,10 @@ environment = "NEVENTS=$(nevents) NTHREADS=$(nthreads) KEEPLOG=$(keeplog)"
 arguments = $(outdir) $(Process)
 
 # same resource request as production so the test is representative
+# the CMSSW releases are x86_64 builds: a submission from an ARM login node (e.g.
+# lxplus-arm) would otherwise send every job to ARM workers, where each fails at once
+# with "Exec format error"
+requirements = (TARGET.Arch == "X86_64")
 request_cpus = $(ncpus)
 request_memory = 6000
 request_disk = 6000000
