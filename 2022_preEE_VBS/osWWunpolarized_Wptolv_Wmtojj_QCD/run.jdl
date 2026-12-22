@@ -45,8 +45,8 @@ endif
 environment = "NEVENTS=$(nevents) NTHREADS=$(nthreads) KEEPLOG=$(keeplog)"
 arguments = $(outdir) $(procid)
 
-# measured on the 2022 postEE chain (2022 preEE not measured yet) (Dec 2026, ssWW, 1000 ev/2 threads, 2 jobs): 3758 / 3080 MB
-# peak, 7h35m / 8h20m wall (27-30 s/event, LHEGS ~65%), 4.1 GB disk, 5.0 MB NanoAOD.
+# measured on this 2022 preEE chain (Dec 2026, ssWW, 1000 ev/2 threads, 2 jobs): 3043 / 3064 MB
+# peak, 8h12m / 8h50m wall (30-32 s/event), 4.1 GB disk, 5.1 MB NanoAOD. 2022 postEE: 7h35m / 8h20m.
 # measured on the 2024 chain, 500 ev/1 thread: 3765 MB peak RSS, 4h08m wall (29.7 s/event).
 # measured 1000 ev/2 threads: 4541 MB peak RSS, 6h17m wall (22.6 s/event) - a
 # 1.31x speedup, limited by the LHEGS step (66% of wall time) which barely

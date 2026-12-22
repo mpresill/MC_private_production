@@ -267,13 +267,13 @@ echo "  jdl            : $JDL"
 echo "  wall-time limit: ${FLAVOUR:-tomorrow (jdl default)}"
 echo "  total jobs     : $planned"
 echo "  total events   : $((NEVENTS * planned))"
-echo "  est. output    : ~$(( NEVENTS * planned * 50 / 10000000 )) GB   (5.0 kB/event measured, 2022 postEE ssWW)"
+echo "  est. output    : ~$(( NEVENTS * planned * 51 / 10000000 )) GB   (5.1 kB/event measured, 2022 preEE ssWW)"
 if [ "$NTHREADS" -ge 2 ]; then
-  secperev=29 ; threadnote="2 threads"
+  secperev=31 ; threadnote="2 threads"
 else
   secperev=30 ; threadnote="1 thread"
 fi
-echo "  est. wall time : ~$(( NEVENTS * planned * secperev / 3600 )) job-hours ($secperev s/event measured on the 2022 postEE chain for ssWW, $threadnote; osWW EWK is slower)"
+echo "  est. wall time : ~$(( NEVENTS * planned * secperev / 3600 )) job-hours ($secperev s/event measured on the 2022 preEE chain for ssWW, $threadnote; osWW EWK is slower)"
 echo
 
 # the flavour macro is only passed when asked for, so an unset --flavour keeps

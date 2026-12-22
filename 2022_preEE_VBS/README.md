@@ -108,8 +108,20 @@ The osWW EWK samples (`osWWunpolarized_Wptojj_Wmtolv`, `osWWunpolarized_Wptolv_W
 have a much slower generation step; their `run.jdl` defaults to `+JobFlavour = "testmatch"`
 (3 days), the others to `tomorrow`.
 
-## Not measured yet for 2022 preEE
+## Condor test (Dec 2026)
 
-Job time, memory and output size in `run.jdl` and the submitter's estimates are the
-**2022 postEE measurements** (ssWW, 1000 events, 2 threads: 7.5-8.5 h, 3.1-3.8 GB peak,
-5.0 MB NanoAOD). The condor test job gives the preEE numbers.
+ssWW, 2 jobs of 1000 events, 2 threads (cluster 9949527). Both jobs exited 0.
+
+| | job 0 | job 1 | 2022 postEE test |
+|---|---|---|---|
+| wall time | 8h50m | 8h12m | 7h35m / 8h20m |
+| peak memory | 3064 MB | 3043 MB | 3758 / 3080 MB |
+| disk | 4.1 GB | 4.1 GB | 4.1 GB |
+| NanoAOD | 5.1 MB | 5.1 MB | 5.0 MB |
+
+The output passed the same checks as postEE:
+
+- 1000 events per file, flat `Events` tree with 1840 branches.
+- Event IDs as expected: job 0 has events 600000001-600001000 and lumis 120000001-120000200; job 1 follows on.
+- MadGraph seeds 600001 and 600002.
+- No non-finite values. Nothing is shared between the two jobs: no event IDs, LHE events, GenJets or Jets.
